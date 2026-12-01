@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A4 landscape one-sheet (photo strip + chevron timeline + route maps with arrows) -> patrick-ikebukuro-oct13.pdf/.png
+"""A4 landscape one-sheet (photo strip + chevron timeline + route map with arrows) -> dolan-akihabara-mar25.pdf/.png
 Same design as the adopted model-course sheet (Sample-shibuya.pdf). Needs: Pillow, qrcode, playwright chromium.
 Run with /usr/local/bin/python3 (the python that has playwright)."""
 import io, os, json, math, time, base64, urllib.request, tempfile
@@ -7,26 +7,22 @@ from PIL import Image, ImageDraw, ImageFont
 import qrcode
 
 URL = 'https://yukitchy.github.io/patrick-tokyo-day/'
-UA = {'User-Agent': 'patrick-route-sheet/1.0 (icchan417@gmail.com)'}
+UA = {'User-Agent': 'patrick-route-sheet/1.0'}
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.mapcache'); os.makedirs(CACHE, exist_ok=True)
 
 # ---- data -------------------------------------------------------------------------------------
-STOPS = {1: ('Hotel', 35.6865, 139.7740), 2: ('Koyama Kyugu', 35.6951, 139.7685), 3: ('Animate', 35.7311, 139.7154),
-         4: ('Lunch', 35.7295, 139.7124), 5: ('Pokémon Center', 35.7278, 139.7200), 6: ('Disk Union', 35.7287, 139.7138)}
-LUNCH = [('a', 'Kikanbo', 'spicy ramen', 35.7291, 139.7153, '11:00-21:30'), ('b', 'Mutekiya', 'tonkotsu ramen', 35.7269, 139.7117, 'from 10:30'),
-         ('c', 'Shimizuya', 'pork cutlet', 35.7319, 139.7144, '11:00-20:00'), ('d', 'Wakataka', 'conveyor sushi', 35.7295, 139.7156, '11:30-22:00'),
-         ('e', 'Saffron', 'Indian curry', 35.7294, 139.7165, 'lunch 11:00-15:00'), ('f', 'Unatatsu', 'grilled eel', 35.7317, 139.7162, 'lunch 11:30-14:00')]
-STN = {'Kanda Stn': (35.69185, 139.77088), 'Awajicho Stn': (35.69470, 139.76751),
-       'Ikebukuro Stn': (35.72950, 139.71090), 'Higashi-Ikebukuro Stn': (35.72626, 139.71901)}
-HOURS = {1: 'Mitsui Garden Hotel Nihonbashi Premier', 2: 'Open 10:00-19:00', 3: 'Open 10:00-21:00', 5: 'Open 10:00-20:00', 6: 'Open 12:00-20:00'}
-NAMES = {1: 'Hotel lobby', 2: 'Koyama Kyugu, bow shop', 3: 'Animate main store', 4: 'Lunch, you pick one of six', 5: 'Pokémon Center Mega Tokyo', 6: 'Disk Union, if it fits'}
-LC = {'G': '#f39700', 'M': '#e60012', 'Z': '#8f76d6', 'Y': '#d7c447'}
-LN = {'G': 'Ginza Line', 'M': 'Marunouchi Line', 'Z': 'Hanzomon Line', 'Y': 'Yurakucho Line'}
+STOPS = {1: ('Start', 35.6984, 139.7731), 2: ('Mandarake', 35.6983, 139.7696), 3: ('Animate', 35.7020, 139.7716),
+         4: ('Super Potato', 35.6975, 139.7712), 5: ('GiGO', 35.6978, 139.7714)}
+STN = {'Akihabara Stn': (35.6984, 139.7731)}
+HOURS = {1: 'Akihabara Station', 2: 'Open 12:00-20:00', 3: 'Open 10:00-21:00', 4: 'Open 11:00-20:00', 5: 'Open 10:00-23:00'}
+NAMES = {1: 'Meet, Akihabara Station', 2: 'Mandarake Complex', 3: 'Animate Akihabara', 4: 'Super Potato', 5: 'GiGO, arcade and gacha'}
 TH = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/'
-PHOTOS = [TH + '2/29/Professor_Inagaki_Genshiro.jpg/960px-Professor_Inagaki_Genshiro.jpg', 'https://upload.wikimedia.org/wikipedia/commons/c/c5/ANIMATE-Ikebukuro.JPG',
-          TH + '8/8c/Very_hot_tsukemen_%28close-up%29.jpg/960px-Very_hot_tsukemen_%28close-up%29.jpg', TH + 'e/ec/Mega_Tokyo_Pok%C3%A9mon_Center_1.jpg/960px-Mega_Tokyo_Pok%C3%A9mon_Center_1.jpg']
-BAND = [('9:30', 'Hotel lobby'), ('9:40', 'Ginza Line to Kanda'), ('10:00', 'Koyama Kyugu bow shop'), ('10:50', 'Marunouchi Line to Ikebukuro'), ('11:30', 'Animate main store'),
-        ('12:15', 'Lunch, pick one of six'), ('13:15', 'Pokémon Center'), ('14:15', 'Disk Union, if it fits'), ('14:30', 'Done, in Ikebukuro')]
+PHOTOS = [TH + '6/60/Sotokanda%2C_Akihabara_Electric_Town_at_night_20231114.png/960px-Sotokanda%2C_Akihabara_Electric_Town_at_night_20231114.png',
+          'https://upload.wikimedia.org/wikipedia/commons/f/f8/Mandarake_Complex%2C_Akihabara.jpg',
+          TH + '4/4c/Animate_Akihabara_20250901_102509.jpg/960px-Animate_Akihabara_20250901_102509.jpg',
+          TH + 'c/c2/Akihabara_-_Super_Potato_Retro_Game_Shop.jpg/960px-Akihabara_-_Super_Potato_Retro_Game_Shop.jpg']
+BAND = [('17:30', 'Meet, Akihabara Station'), ('17:40', 'Mandarake Complex'), ('18:30', 'Animate Akihabara'),
+        ('19:15', 'Super Potato'), ('19:50', 'GiGO, arcade and gacha'), ('20:20', 'Done, back at the station')]
 
 # ---- map rendering (PIL, OSM tiles, red route + arrows + numbered labelled pins) ----------------
 def get(url, binary=False):
@@ -124,30 +120,25 @@ def render(out, W, H, pins, legs, stations, dots=()):
 
 S = lambda n: (STOPS[n][1], STOPS[n][2])
 def make_maps():
-    k = STN['Kanda Stn']
-    render(f'{CACHE}/map_kanda.png', 444, 1000, [(1, 'Hotel', *S(1)), (2, 'Koyama Kyugu', *S(2))],
-           [('train', [S(1), k]), ('foot', foot(k, S(2)))], [('Kanda Stn', *k), ('Awajicho Stn', *STN['Awajicho Stn'])])
-    legs = [('foot', foot(S(3), S(4))), ('foot', foot(S(4), S(5))), ('foot', foot(S(5), S(6)))]
-    render(f'{CACHE}/map_ike.png', 952, 1000, [(3, 'Animate', *S(3)), (4, 'Lunch', *S(4)), (5, 'Pokémon Center', *S(5)), (6, 'Disk Union', *S(6))], legs,
-           [('Higashi-Ikebukuro Stn', *STN['Higashi-Ikebukuro Stn'])], [(l[0], l[3], l[4]) for l in LUNCH])
+    legs = [('foot', foot(S(1), S(2))), ('foot', foot(S(2), S(3))), ('foot', foot(S(3), S(4))), ('foot', foot(S(4), S(5)))]
+    render(f'{CACHE}/map_akiba.png', 952, 1000,
+           [(1, 'Start', *S(1)), (2, 'Mandarake', *S(2)), (3, 'Animate', *S(3)), (4, 'Super Potato', *S(4)), (5, 'GiGO', *S(5))],
+           legs, [('Akihabara Stn', *STN['Akihabara Stn'])])
 
 # ---- html ---------------------------------------------------------------------------------------
-chip = lambda k: f'<b class="lc" style="background:{LC[k]}">{k}</b>'
 def leg(txt): return f'<li class="leg"><u></u>{txt}</li>'
 def build_html():
     b64 = lambda p: 'data:image/png;base64,' + base64.b64encode(open(p, 'rb').read()).decode()
     q = qrcode.make(URL, box_size=6, border=1); bb = io.BytesIO(); q.save(bb, 'PNG'); qr = base64.b64encode(bb.getvalue()).decode()
     band = ''.join(f'<div class="s{" first" if i == 0 else " last" if i == len(BAND) - 1 else ""}"><b>{t}</b>{x}</div>' for i, (t, x) in enumerate(BAND))
     photos = ''.join(f'<div><img src="{u}" alt=""></div>' for u in PHOTOS)
-    rows = f'<li><i>1</i>{NAMES[1]}<small>{HOURS[1]}</small></li>' + leg(f'{chip("G")}{LN["G"]} to Kanda, 2 min, then walk 5 min')
-    rows += f'<li><i>2</i>{NAMES[2]}<small>{HOURS[2]}</small></li>' + leg(f'{chip("M")}{LN["M"]}, Awajicho to Ikebukuro, 17 min')
-    rows += f'<li><i>3</i>{NAMES[3]}<small>{HOURS[3]}</small></li>' + leg('walk 2 to 10 min to lunch')
-    rows += f'<li><i>4</i>{NAMES[4]}<small>see a to f</small></li>' + leg(f'walk, or {chip("Y")}{LN["Y"]}, 1 stop')
-    rows += f'<li><i>5</i>{NAMES[5]}<small>{HOURS[5]}</small></li>' + leg('walk 10 min')
-    rows += f'<li><i>6</i>{NAMES[6]}<small>{HOURS[6]}</small></li>'
-    rows += f'<li class="back"><span>Back to Nihonbashi, 30 min:</span>{chip("M")}Marunouchi to Otemachi, {chip("Z")}Hanzomon to Mitsukoshimae</li>'
-    lunch = ''.join(f'<li><i class="l">{a}</i><span><b>{n}</b> {g}</span><small>{h}</small></li>' for a, n, g, _, _, h in LUNCH)
-    return f'''<!doctype html><meta charset=utf-8><title>Tokyo, Tuesday October 13</title>
+    rows = f'<li><i>1</i>{NAMES[1]}<small>{HOURS[1]}</small></li>' + leg('walk 8 min')
+    rows += f'<li><i>2</i>{NAMES[2]}<small>{HOURS[2]}</small></li>' + leg('walk 10 min')
+    rows += f'<li><i>3</i>{NAMES[3]}<small>{HOURS[3]}</small></li>' + leg('walk 10 min')
+    rows += f'<li><i>4</i>{NAMES[4]}<small>{HOURS[4]}</small></li>' + leg('walk 5 min')
+    rows += f'<li><i>5</i>{NAMES[5]}<small>{HOURS[5]}</small></li>'
+    rows += '<li class="back"><span>Back to the station, 3 min walk.</span></li>'
+    return f'''<!doctype html><meta charset=utf-8><title>Tokyo, Thursday March 25</title>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
 <style>@page{{size:A4 landscape;margin:0}}*{{box-sizing:border-box}}html,body{{margin:0;padding:0}}body{{font:11px/1.4 Archivo,-apple-system,"Hiragino Sans",sans-serif;color:#111}}
 article{{width:297mm;height:209mm;padding:8mm 11mm;overflow:hidden;display:flex;flex-direction:column}}
@@ -157,31 +148,30 @@ h1{{font:900 40px/1 Archivo;font-stretch:75%;margin:0;white-space:nowrap}}.meta{
 .ph{{display:grid;grid-template-columns:1.3fr 1.3fr 1fr 1fr;gap:6px;margin-top:7px;height:32mm;flex:none}}.ph div{{min-height:0;overflow:hidden}}.ph img{{display:block;width:100%;height:100%;object-fit:cover}}
 .band{{display:flex;margin-top:7px;flex:none}}.s{{flex:1;background:#e4e0d2;padding:5px 12px 5px 12px;font-size:10.5px;line-height:1.2;font-weight:600;min-height:16mm;clip-path:polygon(0 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,0 100%,9px 50%);margin-right:-4px}}
 .s b{{display:block;font-size:16px;font-weight:900}}.s.first{{background:#e60012;color:#fff;clip-path:polygon(0 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,0 100%)}}.s.last{{background:#111;color:#fff}}
-.low{{display:grid;grid-template-columns:56mm 120mm 1fr;gap:8px;margin-top:8px;flex:1;min-height:0}}
+.low{{display:grid;grid-template-columns:176mm 1fr;gap:8px;margin-top:8px;flex:1;min-height:0}}
 .map{{width:100%;height:100%;object-fit:cover;border:2px solid #111;display:block;min-height:0}}
 .side{{display:flex;flex-direction:column;min-height:0}}h2{{font:900 17px Archivo;margin:0 0 3px}}
 ul{{list-style:none;margin:0 0 4px;padding:0}}li{{display:flex;align-items:center;gap:6px;margin-bottom:2px;font-size:11.5px;font-weight:700;line-height:1.15}}li small{{margin-left:auto;font-size:9.5px;font-weight:500;color:#777;text-align:right;white-space:nowrap}}
 li.leg{{margin:0 0 2px 5px;font-size:10.5px;font-weight:600;color:#555}}li.leg u{{flex:none;border-left:3px solid #e60012;height:12px;margin-left:8px;margin-right:2px}}
-li i{{flex:none;width:19px;height:19px;border-radius:50%;background:#111;color:#fff;font:800 11px/19px Archivo;text-align:center;font-style:normal}}li i.l{{background:#fff;color:#e60012;border:2px solid #e60012;line-height:15px}}
-.lc{{display:inline-block;flex:none;width:15px;height:15px;border-radius:50%;color:#fff;font:800 9px/15px Archivo;text-align:center;margin-right:3px}}
-.back{{display:block;margin:2px 0 0 5px;font-size:10px;font-weight:600;color:#555;line-height:1.5}}.back span{{display:block}}.lunch li{{font-size:10.5px;font-weight:500;margin-bottom:1px}}.lunch li b{{font-weight:800}}
+li i{{flex:none;width:19px;height:19px;border-radius:50%;background:#111;color:#fff;font:800 11px/19px Archivo;text-align:center;font-style:normal}}
+.back{{display:block;margin:2px 0 0 5px;font-size:10px;font-weight:600;color:#555;line-height:1.5}}.back span{{display:block}}
 .foot{{display:flex;gap:8px;align-items:center;margin-top:auto;font-size:9.5px;color:#555;border-top:1px solid #111;padding-top:4px}}.foot img{{width:17mm;height:17mm;flex:none}}.foot p{{margin:0 0 2px}}</style>
-<article><header><h1>Tokyo, Tuesday October 13</h1><div class="meta">Guide: Yuuki · meet 9:30, done about 14:30<div class="chips"><span>Bow shop</span><span>Anime</span><span>Pokémon</span><span>Lunch: you pick</span></div></div></header>
+<article><header><h1>Tokyo, Thursday March 25</h1><div class="meta">Guide: Yuuki · meet 17:30, done about 20:30<div class="chips"><span>Figures</span><span>Manga</span><span>Retro games</span><span>Arcade &amp; gacha</span></div></div></header>
 <div class="ph">{photos}</div><div class="band">{band}</div>
-<div class="low"><img class="map" src="{b64(CACHE + '/map_kanda.png')}" alt=""><img class="map" src="{b64(CACHE + '/map_ike.png')}" alt="">
-<div class="side"><h2>Route</h2><ul>{rows}</ul><h2>Lunch, pick one</h2><ul class="lunch">{lunch}</ul>
-<div class="foot"><img src="data:image/png;base64,{qr}"><div><p><b>Full plan and maps:</b> yukitchy.github.io/patrick-tokyo-day</p><p>Tonight: Castle Gate (19-24, closed Sun/Mon), LANDSROCK (19-5, closed Sun).</p></div></div></div></div></article>'''
+<div class="low"><img class="map" src="{b64(CACHE + '/map_akiba.png')}" alt="">
+<div class="side"><h2>Route</h2><ul>{rows}</ul>
+<div class="foot"><img src="data:image/png;base64,{qr}"><div><p><b>Full plan and map:</b> yukitchy.github.io/patrick-tokyo-day</p><p>Ghibli Museum tickets: on sale the 10th of the month before, sell out same day. Ask Yuuki for the steps.</p></div></div></div></div></article>'''
 
 def main():
     make_maps()
-    html = build_html(); tmp = os.path.join(tempfile.gettempdir(), 'patrick-sheet.html'); open(tmp, 'w').write(html)
+    html = build_html(); tmp = os.path.join(tempfile.gettempdir(), 'dolan-sheet.html'); open(tmp, 'w').write(html)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch(); pg = b.new_page(viewport={'width': 1123, 'height': 794}); pg.goto('file://' + tmp); pg.wait_for_load_state('networkidle'); pg.evaluate('document.fonts.ready'); pg.wait_for_timeout(2500)
         over = pg.evaluate("(()=>{const a=document.querySelector('article'),s=document.querySelector('.side');return [a.scrollHeight>a.clientHeight+1, s.scrollHeight>s.clientHeight+1]})()")
-        pg.pdf(path='patrick-ikebukuro-oct13.pdf', format='A4', landscape=True, print_background=True, prefer_css_page_size=True)
-        pg.screenshot(path='patrick-ikebukuro-oct13.png', full_page=False); b.close()
-    import re; d = open('patrick-ikebukuro-oct13.pdf', 'rb').read()
+        pg.pdf(path='dolan-akihabara-mar25.pdf', format='A4', landscape=True, print_background=True, prefer_css_page_size=True)
+        pg.screenshot(path='dolan-akihabara-mar25.png', full_page=False); b.close()
+    import re; d = open('dolan-akihabara-mar25.pdf', 'rb').read()
     print('pages', len(re.findall(rb'/Type\s*/Page[^s]', d)), 'overflow(article,side)', over)
 
 if __name__ == '__main__': main()
